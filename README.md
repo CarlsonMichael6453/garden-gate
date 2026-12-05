@@ -4,7 +4,9 @@ A mobile-web prototype of a cozy gardening game by **KoiFlame Studios**. You pla
 
 **Play it:** [https://carlsonmichael6453.github.io/garden-gate/](https://carlsonmichael6453.github.io/garden-gate/)
 
-On an iPhone, open that link in Safari, then Share → Add to Home Screen. It is a portrait page with a manifest and icon, so it can open like a little app. Progress stays in local storage on that device.
+That address is the GitHub Pages URL for this repo. The site is built on every push to `main` by `.github/workflows/pages.yml`. Turning the site on is a repository setting this automation cannot change. If the link is not up yet, open [Settings → Pages](https://github.com/CarlsonMichael6453/garden-gate/settings/pages), set **Source** to **GitHub Actions**, and re-run the latest **Deploy GitHub Pages** workflow. After that, pushes to `main` publish on their own.
+
+On an iPhone, open the link in Safari, then Share → Add to Home Screen. It is a portrait page with a manifest and icon, so it can open like a little app. Progress stays in local storage on that device.
 
 ## What's in this prototype
 
