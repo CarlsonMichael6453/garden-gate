@@ -1,0 +1,33 @@
+{
+  "name": "Garden Gate",
+  "short_name": "Garden Gate",
+  "description": "A cozy gardening game by KoiFlame Studios. Tend a sketch until it becomes a painting.",
+  "start_url": "/garden-gate/",
+  "scope": "/garden-gate/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4efe6",
+  "theme_color": "#6d8f72",
+  "lang": "en",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/garden-gate/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/garden-gate/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/garden-gate/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
