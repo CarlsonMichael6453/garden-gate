@@ -55,6 +55,7 @@ import {
 import { loadState, persistState } from "../game/storage";
 import type { GameState, Plot } from "../game/types";
 import { createSocial, type SocialProvider } from "../social/provider";
+import { playSound, setSoundOn, soundOn } from "./sound";
 
 type Screen =
   | "title"
@@ -95,6 +96,7 @@ const ui: {
   focusFlower: string | null;
   acknowledged: number;
   toast: string;
+  gardenNotes: string[];
 } = {
   screen: "title",
   stack: [],
@@ -111,6 +113,7 @@ const ui: {
   focusFlower: null,
   acknowledged: 0,
   toast: "",
+  gardenNotes: [],
 };
 
 let state: GameState;
@@ -141,7 +144,7 @@ export function start(): void {
 function tick(): void {
   const now = Date.now();
   const before = snapshot();
-  const notes = growQuiet(now);
+  const growth = growQuiet(now);
   state.lastSessionAt = now;
   const changed = snapshot() !== before;
   if (changed) {
@@ -149,7 +152,11 @@ function tick(): void {
     lastPersist = now;
     const typing = document.activeElement instanceof HTMLInputElement;
     if (!typing && ui.screen !== "title") render();
-    if (notes.length) toast(notes.slice(0, 2).join(" "));
+    if (growth.notes.length) toastGarden(growth.notes.slice(0, 2).join(" "));
+    if (ui.screen !== "visit") {
+      if (growth.bloomed) playSound("bloom");
+      else if (growth.sprouted) playSound("sprout");
+    }
   } else if (ui.screen === "garden") {
     patchBeds(now);
     if (now - lastPersist > 5000) {
@@ -159,13 +166,18 @@ function tick(): void {
   }
 }
 
-function growQuiet(now: number): string[] {
-  const notes = applyGrowth(state, now).map((card) => card.text);
+function growQuiet(now: number): { notes: string[]; bloomed: boolean; sprouted: boolean } {
+  const cards = applyGrowth(state, now);
+  const notes = cards.map((card) => card.text);
+  const bloomed = cards.some((card) => card.title.endsWith(" bloomed"));
+  const sprouted = cards.some(
+    (card) => card.text.includes("sprout pushed") || card.text.includes("bud is forming"),
+  );
   const hybrids = refreshHybrids(state);
   hybrids.forEach((name) => notes.push(`${name} opened in your journal.`));
   const milestone = grantMilestones(state);
   if (milestone && !notes.includes(milestone)) notes.push(milestone);
-  return notes;
+  return { notes, bloomed, sprouted };
 }
 
 function snapshot(): string {
@@ -202,6 +214,27 @@ function toast(message: string): void {
   }, 2800);
 }
 
+/**
+ * News from your own garden (a bloom, weeds arriving) waits politely while
+ * you are visiting a friend's gate, instead of popping up over their beds.
+ * It is delivered the moment you are back in your own garden.
+ */
+function toastGarden(message: string): void {
+  if (ui.screen === "visit") {
+    ui.gardenNotes.push(message);
+    if (ui.gardenNotes.length > 4) ui.gardenNotes = ui.gardenNotes.slice(-4);
+    return;
+  }
+  toast(message);
+}
+
+function flushGardenNotes(): void {
+  if (ui.screen !== "garden" || !ui.gardenNotes.length) return;
+  const message = ui.gardenNotes.join(" ");
+  ui.gardenNotes = [];
+  toast(message);
+}
+
 function render(): void {
   if (ui.screen === "journal") ui.acknowledged = grownCount(state);
   const scroller = document.querySelector(".scroll");
@@ -213,6 +246,7 @@ function render(): void {
     const el = document.querySelector(".toast");
     el?.classList.add("show");
   }
+  flushGardenNotes();
 }
 
 function onInput(event: Event): void {
@@ -226,11 +260,42 @@ function onInput(event: Event): void {
   if (label) label.textContent = state.gardenerName;
 }
 
+const TAP_ACTS = new Set([
+  "tab",
+  "go",
+  "back",
+  "close-sheet",
+  "open-seeds",
+  "select-plot",
+  "market-tab",
+  "journal-filter",
+  "journal-card",
+  "avatar-group",
+  "composer",
+  "pick-phrase",
+  "pick-emote",
+  "tip",
+  "admire",
+  "select-decor",
+  "place-slot",
+  "bench",
+  "recap-done",
+  "continue",
+]);
+
 function onClick(event: Event): void {
   const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-act]");
   if (!target) return;
   const act = target.dataset.act ?? "";
   const now = Date.now();
+
+  if (TAP_ACTS.has(act)) playSound("tap");
+
+  if (act === "sound") {
+    setSoundOn(!soundOn());
+    render();
+    return;
+  }
 
   if (act === "continue") {
     state.hasPlayed = true;
@@ -304,20 +369,29 @@ function onClick(event: Event): void {
   }
   if (act === "plant" && ui.plot != null) {
     const message = plantSeed(state, ui.plot, target.dataset.flower ?? "");
-    if (message?.startsWith("Planted")) ui.sheet = "actions";
+    if (message?.startsWith("Planted")) {
+      ui.sheet = "actions";
+      playSound("pop");
+    }
     commit(message);
     return;
   }
   if (act === "water" && ui.plot != null) {
-    commit(waterPlot(state, ui.plot, now));
+    const message = waterPlot(state, ui.plot, now);
+    if (message?.startsWith("Watered")) playSound("droplet");
+    commit(message);
     return;
   }
   if (act === "weed" && ui.plot != null) {
-    commit(weedPlot(state, ui.plot));
+    const message = weedPlot(state, ui.plot);
+    if (message?.includes("Weeds pulled")) playSound("rustle");
+    commit(message);
     return;
   }
   if (act === "clip" && ui.plot != null) {
-    commit(clipPlot(state, ui.plot));
+    const message = clipPlot(state, ui.plot);
+    if (message?.startsWith("Clipped")) playSound("snip");
+    commit(message);
     return;
   }
   if (act === "market-tab") {
@@ -326,23 +400,33 @@ function onClick(event: Event): void {
     return;
   }
   if (act === "buy-seed") {
-    commit(buySeed(state, target.dataset.flower ?? ""));
+    const message = buySeed(state, target.dataset.flower ?? "");
+    if (message?.startsWith("Bought")) playSound("coin");
+    commit(message);
     return;
   }
   if (act === "sell") {
-    commit(sellBouquets(state, target.dataset.flower ?? "", Number(target.dataset.qty ?? 1), now));
+    const message = sellBouquets(state, target.dataset.flower ?? "", Number(target.dataset.qty ?? 1), now);
+    if (message?.startsWith("Mara paid")) playSound("coin");
+    commit(message);
     return;
   }
   if (act === "buy-decor") {
-    commit(buyDecor(state, target.dataset.decor ?? ""));
+    const message = buyDecor(state, target.dataset.decor ?? "");
+    if (message?.includes("is yours")) playSound("coin");
+    commit(message);
     return;
   }
   if (act === "buy-trinket") {
-    commit(buyTrinket(state, target.dataset.trinket ?? ""));
+    const message = buyTrinket(state, target.dataset.trinket ?? "");
+    if (message?.includes("is in your pocket")) playSound("coin");
+    commit(message);
     return;
   }
   if (act === "buy-pack") {
-    commit(buyPack(state, target.dataset.pack ?? ""));
+    const message = buyPack(state, target.dataset.pack ?? "");
+    if (message?.includes("unlocked")) playSound("coin");
+    commit(message);
     return;
   }
   if (act === "journal-filter") {
@@ -424,11 +508,13 @@ function onClick(event: Event): void {
   }
   if (act === "visit-water" && ui.visitFriend) {
     const result = social.visit(state, ui.visitFriend, { type: "water" }, now);
+    if (result.ok) playSound("droplet");
     commit(result.message);
     return;
   }
   if (act === "visit-gift" && ui.visitFriend) {
     const result = social.visit(state, ui.visitFriend, { type: "gift-seed", flowerId: target.dataset.flower ?? "" }, now);
+    if (result.ok) playSound("pop");
     ui.composer = "none";
     commit(result.message);
     return;
@@ -476,9 +562,17 @@ function header(): string {
     ${back}
     <h1>${esc(titles[ui.screen] ?? "Garden Gate")}</h1>
     <button type="button" class="bust" data-act="go" data-screen="avatar" aria-label="Edit your character">${characterSvg(state.avatar, true)}</button>
+    <button type="button" class="sound-btn" data-act="sound" aria-label="${soundOn() ? "Turn sound off" : "Turn sound on"}">${soundIcon(soundOn())}</button>
     <button type="button" class="coins" data-act="go" data-screen="market" aria-label="Coins">${coinSvg()}<span>${state.coins}</span></button>
     <button type="button" class="tokens" data-act="go" data-screen="shop" aria-label="Petal tokens">${tokenSvg()}<span>${state.petalTokens}</span></button>
   </header>`;
+}
+
+function soundIcon(on: boolean): string {
+  const waves = on
+    ? `<path d="M15.5 9.5 C17 11 17 13 15.5 14.5"/><path d="M18 7 C20.2 9.4 20.2 14.6 18 17"/>`
+    : `<path d="M16 9.5 L21 14.5"/><path d="M21 9.5 L16 14.5"/>`;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5 V14.5 H7 L12 18.5 V5.5 L7 9.5 Z" fill="currentColor" stroke="none"/>${waves}</svg>`;
 }
 
 function tabs(): string {
@@ -563,7 +657,10 @@ function recapScreen(): string {
 function gardenScreen(): string {
   const season = currentSeason();
   const sky = timeOfDay();
-  const tip = state.tipsSeen < TIPS.length ? `<aside class="tip"><p>${esc(TIPS[state.tipsSeen])}</p><button type="button" data-act="tip">Okay</button></aside>` : "";
+  const tip =
+    state.tipsSeen < TIPS.length
+      ? `<aside class="tip"><p>${esc(TIPS[state.tipsSeen])}</p><span class="tip-count">Tip ${state.tipsSeen + 1} of ${TIPS.length}</span><button type="button" data-act="tip">${state.tipsSeen < TIPS.length - 1 ? "Next" : "Okay"}</button></aside>`
+      : "";
   const beds = state.plots.map((_, index) => bedMarkup(state, index, true)).join("");
   return `<section class="garden">
     <div class="sky" data-time="${sky}">
@@ -616,7 +713,7 @@ function bedLabel(plot: Plot, now: number, displayId?: string | null): string {
   if (!plot.watered) return "Thirsty";
   if (plot.stageReadyAt) {
     const secs = Math.max(0, Math.ceil((plot.stageReadyAt - now) / 1000));
-    return `${secs}s`;
+    return `Growing · ${secs}s`;
   }
   return name;
 }
@@ -660,10 +757,14 @@ function sheet(): string {
     hybrid && flower && plot.matured
       ? `<p class="from">Beside a friend's seed, this became ${esc(hybrid.name)}.</p>`
       : "";
+  const perennialLine =
+    plot.flowerId && plot.matured && plot.stage !== "bloom"
+      ? `<p class="from">You clipped this one before. It will bloom again after a drink — perennials keep coming back.</p>`
+      : "";
   return `<section class="sheet">
     <header><h2>${esc(title)}</h2><button type="button" data-act="close-sheet" aria-label="Close">×</button></header>
     <p>${esc(flower ? paintWord(paintLevel(plot)) : "A penciled square, waiting.")}</p>
-    ${origin}${hybridLine}
+    ${origin}${hybridLine}${perennialLine}
     <div class="sheet-actions">${buttons.join("")}</div>
   </section>`;
 }
@@ -703,6 +804,7 @@ function journalScreen(): string {
       : "";
   return `<section class="panel">
     <p class="kicker">${grownCount(state)} of ${FLOWERS.length} painted</p>
+    <p class="fine">Grow a bloom, clip it, and sell it to Mara — every flower you grow paints itself into these pages.</p>
     <div class="chips">${filters
       .map(
         ([id, label]) =>

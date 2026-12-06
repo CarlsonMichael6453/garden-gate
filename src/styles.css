@@ -104,6 +104,20 @@ button:focus-visible, input:focus-visible {
   font-size: 0.85rem;
 }
 .coin, .token { width: 16px; height: 16px; }
+.sound-btn {
+  border: 0;
+  background: var(--paper-2);
+  border-radius: 999px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sage-deep);
+  flex: none;
+}
+.sound-btn svg { width: 20px; height: 20px; }
 .scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
 .tabs {
   display: grid;
@@ -320,6 +334,7 @@ button:focus-visible, input:focus-visible {
   box-shadow: var(--shadow);
 }
 .tip p { margin: 0; flex: 1; font-size: 0.92rem; }
+.tip-count { color: var(--muted); font-size: 0.78rem; font-weight: 700; white-space: nowrap; }
 .tip button, .sheet header button {
   border: 0;
   background: var(--sage);
